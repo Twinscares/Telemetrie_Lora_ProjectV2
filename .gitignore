@@ -1,0 +1,13 @@
+# Compilation Qt
+build/
+build-*/
+*.pro.user
+*.pro.user.*
+*.o
+moc_*.cpp
+qrc_*.cpp
+Makefile
+
+# Programmes compilés
+emetteur/emetteur
+interface/recepteur_gui

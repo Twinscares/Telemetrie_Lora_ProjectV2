@@ -40,6 +40,7 @@ signals:
     void messageRecu(const QString &texte);
     void erreur(const QString &message);
     void etat(const QString &message);          /* recherche automatique en cours */
+    void info(const QString &message);          /* note pour le journal, sans changer l'état */
     void portTrouve(const QString &port);
 
 protected:

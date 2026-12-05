@@ -133,13 +133,31 @@ void ThreadReception::run()
         const int r = lora_recevoir(ser, tampon.data(), tampon.size());
         if (r == 1) {
             emit messageRecu(QString::fromUtf8(tampon.data()));
+        } else if (r == -1) {
+            /* Erreur du port série (carte débranchée, coupure USB) :
+             * on ferme et on rouvre le même port jusqu'à ce qu'il revienne,
+             * au lieu d'arrêter la réception. */
+            emit info(QString("Carte LoRa perdue (%1) : reconnexion…")
+                      .arg(QString::fromUtf8(lora_erreur(r))));
+            lora_fermer(ser);
+            ser = nullptr;
+            while (ser == nullptr && !isInterruptionRequested()) {
+                for (int i = 0; i < 10 && !isInterruptionRequested(); i++)
+                    msleep(100);
+                ser = lora_ouvrir(nom.constData(), 9600);
+            }
+            if (ser == nullptr)
+                return;
+            emit info(QString("Carte LoRa reconnectée sur %1").arg(port));
         } else if (r < 0) {
-            emit erreur(QString("Erreur de réception : %1")
-                        .arg(QString::fromUtf8(lora_erreur(r))));
-            break;
+            /* Message abîmé par la radio (octet invalide, #FIN# perdu…) :
+             * on l'ignore et on attend le suivant. */
+            emit info(QString("Message radio ignoré : %1")
+                      .arg(QString::fromUtf8(lora_erreur(r))));
         }
     }
-    lora_fermer(ser);
+    if (ser != nullptr)
+        lora_fermer(ser);
 }
 
 /* ================================================================== */
@@ -1665,6 +1683,7 @@ void Fenetre::basculerConnexion()
     connect(reception, &ThreadReception::connecte, this, &Fenetre::surConnexion);
     connect(reception, &ThreadReception::messageRecu, this, &Fenetre::traiterMessage);
     connect(reception, &ThreadReception::erreur, this, &Fenetre::surErreur);
+    connect(reception, &ThreadReception::info, this, &Fenetre::journaliser);
     connect(reception, &ThreadReception::etat, this, [this](const QString &m) {
         voyant->setEtat(m, Style::orange, true);
         journaliser(m);

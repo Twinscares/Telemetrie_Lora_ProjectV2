@@ -599,6 +599,47 @@ static void construire_message(char *m, size_t taille)
     snprintf(m, taille, "R%d;B%d;C%d;P%d", v, b, c, p);   /* R = tr/min */
 }
 
+/* Port de la carte LoRa et port CAN (pour ne pas les confondre lors
+ * d'une reconnexion). La carte peut changer de numéro si elle se
+ * reconnecte : après 5 échecs sur le même port, les autres ports série
+ * sont essayés. */
+static const char *port_lora_actuel = NULL;
+static const char *port_can_actuel = NULL;
+static llcc68_port *ser_lora = NULL;      /* fermé par main() à la fin */
+static int lister_ports(void);
+static char ports_trouves[16][300];
+
+static llcc68_port *reconnecter_lora(void)
+{
+    static char nouveau[300];
+    int essai = 0;
+
+    while (!atomic_load(&arret)) {
+        llcc68_port *ser;
+        pause_ms(1000);
+        essai++;
+        ser = connexion(port_lora_actuel, 9600);
+        if (ser != NULL)
+            return ser;
+        if (essai >= 5) {                     /* la carte a peut-être changé de nom */
+            int n = lister_ports(), i;
+            for (i = 0; i < n; i++) {
+                if (port_can_actuel != NULL && strcmp(ports_trouves[i], port_can_actuel) == 0)
+                    continue;
+                ser = connexion(ports_trouves[i], 9600);
+                if (ser != NULL) {
+                    snprintf(nouveau, sizeof nouveau, "%s", ports_trouves[i]);
+                    port_lora_actuel = nouveau;
+                    return ser;
+                }
+            }
+        }
+        printf("Carte LoRa toujours absente (essai %d)...\n", essai);
+        fflush(stdout);
+    }
+    return NULL;
+}
+
 static void *envoyer_en_boucle(void *arg)
 {
     llcc68_port *ser = arg;
@@ -609,10 +650,24 @@ static void *envoyer_en_boucle(void *arg)
 
         construire_message(message, sizeof message);
         r = envoyer_message(ser, message);
+        if (r == LLCC68_ERR_MARQUEUR || r == LLCC68_ERR_UTF8) {
+            pause_ms(100);                        /* message refusé : on passe au suivant */
+            continue;
+        }
         if (r != LLCC68_OK) {
-            fprintf(stderr, "Erreur d'envoi LoRa : %s\n", llcc68_erreur(r));
-            atomic_store(&arret, 1);
-            break;
+            /* Carte LoRa perdue (câble, alimentation, coupure USB) : on la
+             * reconnecte au lieu d'arrêter tout le programme. */
+            fprintf(stderr, "Erreur d'envoi LoRa : %s -> reconnexion de la carte\n",
+                    llcc68_erreur(r));
+            deconnexion(ser);
+            ser = ser_lora = NULL;
+            ser = reconnecter_lora();
+            ser_lora = ser;
+            if (ser == NULL)
+                break;                            /* arrêt demandé (Ctrl+C) */
+            printf("Carte LoRa reconnectée : %s\n", port_lora_actuel);
+            fflush(stdout);
+            continue;
         }
         printf("Envoyé : %s\n", message);
         fflush(stdout);
@@ -626,7 +681,6 @@ static void *envoyer_en_boucle(void *arg)
 /* ------------------------------------------------------------------ */
 
 #define MAX_PORTS 16
-static char ports_trouves[MAX_PORTS][300];
 static char choix_can[300], choix_lora[300];
 
 static int par_nom(const void *a, const void *b)
@@ -889,6 +943,9 @@ int main(int argc, char **argv)
     /* Carte LoRa */
 carte_lora:
     ser = connexion(port_lora, 9600);
+    port_lora_actuel = port_lora;
+    port_can_actuel = can_linux ? NULL : port_can;
+    ser_lora = ser;
     if (ser == NULL) {
         fprintf(stderr, "Erreur LoRa (%s) : %s\n", port_lora, strerror(errno));
         close(can);
@@ -933,7 +990,8 @@ carte_lora:
     atomic_store(&arret, 1);
     pthread_join(envoi, NULL);
     printf("\nArrêt.\n");
-    deconnexion(ser);
+    if (ser_lora != NULL)
+        deconnexion(ser_lora);
     close(can);
     return code;
 }

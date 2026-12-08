@@ -1,5 +1,5 @@
 /* Vue « comment fonctionne la liaison LoRa », ouverte en cliquant sur la
- * voiture. Toute la chaîne est animée : bus CAN -> adaptateur USB-CAN ->
+ * voiture. Toute la chaîne est animée : bus CAN -> CAN HAT (can0) ->
  * Raspberry Pi -> module LoRa -> ondes radio -> module LoRa -> PC ->
  * interface. Le message affiché en bas est le dernier vraiment reçu. */
 #include "fenetre.h"
@@ -24,30 +24,30 @@ struct Etape {
 /* À bord de Bouzette */
 const Etape BORD[4] = {
     {"CONTRÔLEUR MOTEUR SEVCON",
-     "Publie en continu l'état du moteur et de la batterie sur le bus CAN du véhicule.",
-     "CANopen · 1 Mbit/s · 0x382 régime · 0x172 couple · 0x233 U / I"},
-    {"ADAPTATEUR USB-CAN",
-     "Waveshare USB-CAN-A : écoute le bus et transmet chaque trame à la Raspberry par USB.",
-     "Série 2 Mbit/s · trame AA … 55 · mode normal (acquittement)"},
+     "Diffuse tension et courant batterie, et répond quand on lui demande le régime.",
+     "CANopen · 1 Mbit/s · U/I : trame 0x209 · régime : objet 606Ch"},
+    {"CAN HAT · can0",
+     "Carte CAN enfichée sur la Raspberry : lit tout le bus et pose les questions au Sevcon.",
+     "SocketCAN · 1 Mbit/s · adaptateur USB gardé en secours"},
     {"RASPBERRY PI · emetteur.c",
-     "Décode les trames, calcule vitesse (km/h), puissance et charge, puis compose le message.",
-     "km/h = tr/min × 11/60 × π × 0,55 × 60 / 1000"},
+     "Demande le régime 10 fois/s, calcule la puissance batterie et la charge, compose le message.",
+     "SDO 0x601 → 0x581 · message R…;B…;C…;P…"},
     {"MODULE LORA ÉMETTEUR",
      "STM32 + LLCC68 : envoie le message par radio, découpé en blocs de 5 octets.",
-     "#DEB# · blocs de 5 octets · #FIN# · 100 ms entre blocs"},
+     "#DEB# · blocs de 5 octets · #FIN# · 0,25 s entre blocs"},
 };
 
 /* Au stand */
 const Etape STAND[3] = {
     {"MODULE LORA RÉCEPTEUR",
      "Capte les blocs radio et les renvoie au PC par le câble USB.",
-     "/dev/ttyUSB0 · ligne « N:bloc rssi:… snr:… »"},
+     "Port trouvé automatiquement · ligne « N:bloc rssi:… snr:… »"},
     {"PC · lora_rx + llcc68.c",
      "Un fil d'exécution à part rassemble les blocs entre #DEB# et #FIN# et reconstitue le message.",
-     "QThread · aucune attente pour l'affichage"},
+     "QThread · message abîmé ignoré · reconnexion auto"},
     {"INTERFACE BOUZETTE",
-     "Découpe le message (V, R, B, C, P) et met à jour cadrans, courbes et hologramme.",
-     "Qt · 60 images / s · signal perdu après 3 s"},
+     "Découpe le message (R, B, C, P), calcule les km/h, affiche et enregistre la course.",
+     "km/h = tr/min × 11/74 × π × 0,55 × 60/1000 · coupure après 3 s"},
 };
 
 double lisseL(double x)
@@ -384,7 +384,7 @@ void Fenetre::dessinerExplicationLora(QPainter &p, double t)
 
     /* ---- Bande du bas : la trame radio, bloc par bloc ---- */
     {
-        const QString message = dernierMessage.isEmpty() ? QString("V48;R2524;B99;C3000;P122")
+        const QString message = dernierMessage.isEmpty() ? QString("R2164;B82;C1234;P2500")
                                                          : dernierMessage.trimmed();
         QStringList blocs;
         blocs << "#DEB#";
@@ -430,12 +430,13 @@ void Fenetre::dessinerExplicationLora(QPainter &p, double t)
         p.setFont(Style::police(font(), 11 * k, QFont::Medium));
         p.setPen(Style::texteDiscret);
         p.drawText(QRectF(xb0, yb + hb + 6 * k, 900 * k, 18 * k), Qt::AlignLeft | Qt::AlignVCenter,
-                   QString("Chaque case = 1 bloc radio de 5 octets · un bloc toutes les 100 ms · "
+                   QString("Chaque case = 1 bloc radio de 5 octets · un bloc toutes les 0,25 s · "
                            "#DEB# et #FIN# encadrent le message"));
 
         /* légende : décodage des lettres avec les vraies valeurs */
         struct Cle { QChar lettre; const char *nom; const char *unite; QColor couleur; };
-        const Cle cles[5] = {{'V', "Vitesse", "km/h", Style::cyan}, {'R', "Régime", "tr/min", Style::violet},
+        /* 'v' : vitesse calculée à partir du régime (pas envoyée par radio) */
+        const Cle cles[5] = {{'v', "Vitesse (calculée)", "km/h", Style::cyan}, {'R', "Régime", "tr/min", Style::violet},
                              {'B', "Batterie", "%", Style::vert}, {'C', "Couple", "", Style::violet},
                              {'P', "Puissance batterie", "W", Style::orange}};
         const QStringList parties = message.split(QChar(';'));
@@ -446,9 +447,19 @@ void Fenetre::dessinerExplicationLora(QPainter &p, double t)
             for (const QString &pt : parties)
                 if (!pt.isEmpty() && pt[0] == c.lettre)
                     val = pt.mid(1);
+            if (c.lettre == QChar('v')) {
+                for (const QString &pt : parties)
+                    if (!pt.isEmpty() && pt[0] == QChar('R')) {
+                        bool ok = false;
+                        const int tr = pt.mid(1).toInt(&ok);
+                        if (ok)
+                            val = QString::number(std::abs(tr) * 11.0 / 74.0 * M_PI * 0.5504 * 60.0 / 1000.0, 'f', 1);
+                    }
+            }
             p.setFont(Style::police(font(), 13 * k, QFont::Bold));
             p.setPen(c.couleur);
-            p.drawText(QRectF(xl, yl, 24 * k, 24 * k), Qt::AlignCenter, QString(c.lettre));
+            p.drawText(QRectF(xl, yl, 24 * k, 24 * k), Qt::AlignCenter,
+                       c.lettre == QChar('v') ? QString("→") : QString(c.lettre));
             p.setFont(Style::police(font(), 12.5 * k, QFont::Normal));
             p.setPen(Style::texteDiscret);
             p.drawText(QRectF(xl + 30 * k, yl, 140 * k, 24 * k), Qt::AlignLeft | Qt::AlignVCenter,

@@ -435,7 +435,7 @@ Fenetre::Fenetre(QWidget *parent) : QWidget(parent)
     zoneScene->setAttribute(Qt::WA_TransparentForMouseEvents);
 
     /* ---- Instruments, dessinés par la scène ---- */
-    jaugePuissance = new Jauge("Puissance", "W", PUISSANCE_MIN, PUISSANCE_MAX,
+    jaugePuissance = new Jauge("Puissance batterie", "W", PUISSANCE_MIN, PUISSANCE_MAX,
                                Style::orange, Style::rouge, this);
     jaugePuissance->setOrigine(0);
     jaugePuissance->setCouleurNegative(Style::vert, "Récupération");
@@ -446,7 +446,7 @@ Fenetre::Fenetre(QWidget *parent) : QWidget(parent)
     batterie = new IndicateurBatterie(this);
     tuileCouple = new Tuile("Couple", "", COUPLE_MAX, Style::vert, Style::cyan, this);
     graphVitesse = new Graphique("Régime moteur · 60 s", "tr/min", Style::cyan, this);
-    graphPuissance = new Graphique("Puissance · 60 s", "W", Style::orange, this);
+    graphPuissance = new Graphique("Puissance batterie · 60 s", "W", Style::orange, this);
     for (QWidget *w : std::initializer_list<QWidget *>{jaugePuissance, jaugeVitesse, batterie,
                                                        tuileCouple, graphVitesse, graphPuissance})
         w->hide();
@@ -1437,7 +1437,7 @@ void Fenetre::dessinerAccueil(QPainter &p, const Camera &cam, double d, double t
          niveau(jaugeVitesse->aUneValeur(), jaugeVitesse->valeurAffichee(), VITESSE_MAX)},
         {1, "BATTERIE", texteValeur(batterie->aUneValeur(), batterie->valeurAffichee(), "%"), Style::vert,
          niveau(batterie->aUneValeur(), batterie->valeurAffichee(), 100.0)},
-        {2, "PUISSANCE", texteValeur(jaugePuissance->aUneValeur(), jaugePuissance->valeurAffichee(), "W"), Style::orange,
+        {2, "PUISSANCE BATTERIE", texteValeur(jaugePuissance->aUneValeur(), jaugePuissance->valeurAffichee(), "W"), Style::orange,
          niveau(jaugePuissance->aUneValeur(), jaugePuissance->valeurAffichee(), PUISSANCE_MAX)},
         {3, "COUPLE", texteValeur(tuileCouple->aUneValeur(), tuileCouple->valeurAffichee(), ""), Style::violet,
          niveau(tuileCouple->aUneValeur(), tuileCouple->valeurAffichee(), COUPLE_MAX)},
@@ -1563,7 +1563,7 @@ void Fenetre::dessinerCarteSession(QPainter &p, const QRectF &zone)
          b.rN && tempsH > 0 ? QString("moy. %1 km/h").arg(b.distanceKm / tempsH, 0, 'f', 1) : QString(),
          Style::cyan},
         {"RÉGIME MAX", b.rN ? n0(b.rMax) : QString("--"), "tr/min", moy(b.rSomme, b.rN, "tr/min"), Style::violet},
-        {"PUISSANCE MAX", b.pN ? n0(b.pMax) : QString("--"), "W", moy(b.pSomme, b.pN, "W"), Style::orange},
+        {"PUISSANCE BATTERIE MAX", b.pN ? n0(b.pMax) : QString("--"), "W", moy(b.pSomme, b.pN, "W"), Style::orange},
         {"COUPLE MAX", b.cN ? n0(b.cMax) : QString("--"), "", QString(), Style::violet},
         {"DISTANCE", b.rN ? QString::number(b.distanceKm, 'f', 2) : QString("--"), "km", QString(), Style::cyan},
         {"ÉNERGIE", b.pN ? QString::number(b.energieWh, 'f', 1) : QString("--"), "Wh", QString(), Style::orange},

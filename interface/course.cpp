@@ -151,7 +151,7 @@ void VueCourse::paintEvent(QPaintEvent *)
         {"VITESSE MAX", QString("%1 km/h").arg(b.vMax, 0, 'f', 1), Style::cyan},
         {"VITESSE MOYENNE", QString("%1 km/h").arg(b.vMoy, 0, 'f', 1), Style::cyan},
         {"RÉGIME MAX", QString("%1 tr/min").arg(b.rMax, 0, 'f', 0), Style::violet},
-        {"PUISSANCE MAX", QString("%1 W").arg(b.pMax, 0, 'f', 0), Style::orange},
+        {"PUISS. BATTERIE MAX", QString("%1 W").arg(b.pMax, 0, 'f', 0), Style::orange},
         {"ÉNERGIE CONSOMMÉE", QString("%1 Wh").arg(b.energie, 0, 'f', 1), Style::orange},
         {"BATTERIE", batt, Style::vert},
     };
@@ -173,7 +173,7 @@ void VueCourse::paintEvent(QPaintEvent *)
     const Bande bandes[4] = {
         {"Vitesse", "km/h", Style::cyan, &Mesure::vitesse},
         {"Régime", "tr/min", Style::violet, &Mesure::regime},
-        {"Puissance", "W", Style::orange, &Mesure::puissance},
+        {"Puissance batterie", "W", Style::orange, &Mesure::puissance},
         {"Batterie", "%", Style::vert, &Mesure::batterie},
     };
     const double hb = z.height() / 4.0;

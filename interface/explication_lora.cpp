@@ -437,7 +437,7 @@ void Fenetre::dessinerExplicationLora(QPainter &p, double t)
         struct Cle { QChar lettre; const char *nom; const char *unite; QColor couleur; };
         const Cle cles[5] = {{'V', "Vitesse", "km/h", Style::cyan}, {'R', "Régime", "tr/min", Style::violet},
                              {'B', "Batterie", "%", Style::vert}, {'C', "Couple", "", Style::violet},
-                             {'P', "Puissance", "W", Style::orange}};
+                             {'P', "Puissance batterie", "W", Style::orange}};
         const QStringList parties = message.split(QChar(';'));
         double xl = bande.right() - 340 * k;
         double yl = bande.top() + 12 * k;

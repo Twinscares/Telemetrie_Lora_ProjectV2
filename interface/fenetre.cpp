@@ -1540,42 +1540,76 @@ void Fenetre::dessinerCarteSession(QPainter &p, const QRectF &zone)
     const QRectF r = zone.adjusted(4, 4, -4, -4);
     Style::panneau(p, r);
     const double h = r.height();
-    const double pad = qMax(16.0, h * 0.09);
+    const double pad = qMax(16.0, h * 0.08);
     Style::titrePanneau(p, QRectF(r.left() + pad, r.top() + pad * 0.6, r.width() - 2 * pad, 24),
                         "Bilan de la session", qMax(11, int(h * 0.055)));
 
-    QString duree = QString("—");
+    QString duree = QString("--");
     if (debutSession.isValid()) {
         const qint64 s = debutSession.secsTo(QDateTime::currentDateTime());
         duree = QString("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QChar('0'));
     }
-    const QString titres[4] = {"Régime max", "Régime moyen", "Puissance max", "Durée"};
-    const QString valeurs[4] = {
-        nbVitesses ? QString::number(qRound(vitesseMax)) : QString("--"),
-        nbVitesses ? QString::number(qRound(sommeVitesse / nbVitesses)) : QString("--"),
-        nbPuissances ? QString::number(qRound(puissanceMax)) : QString("--"),
-        duree};
-    const QString unites[4] = {"tr/min", "tr/min", "W", "min"};
-    const QColor couleurs[4] = {Style::cyan, Style::cyan, Style::orange, Style::texte};
-    const double lcol = (r.width() - 2 * pad) / 4.0;
-    for (int i = 0; i < 4; i++) {
-        const double x = r.left() + pad + i * lcol;
-        if (i > 0) {
-            p.setPen(QPen(QColor(255, 255, 255, 20), 1.0));
-            p.drawLine(QPointF(x - 8, r.top() + h * 0.32), QPointF(x - 8, r.bottom() - h * 0.18));
-        }
-        const QFont fv = Style::police(font(), h * 0.16, QFont::Light);
+    const BilanSession &b = bilan;
+    auto n0 = [](double v) { return QString::number(qRound(v)); };
+    auto moy = [](double somme, int n, const QString &u) {
+        return n ? QString("moy. %1 %2").arg(qRound(somme / n)).arg(u) : QString();
+    };
+    const double tempsH = debutSession.isValid()
+            ? debutSession.secsTo(QDateTime::currentDateTime()) / 3600.0 : 0.0;
+
+    struct Case { QString titre, valeur, unite, detail; QColor c; };
+    const Case cases[8] = {
+        {"VITESSE MAX", b.rN ? QString::number(b.vMax, 'f', 1) : QString("--"), "km/h",
+         b.rN && tempsH > 0 ? QString("moy. %1 km/h").arg(b.distanceKm / tempsH, 0, 'f', 1) : QString(),
+         Style::cyan},
+        {"RÉGIME MAX", b.rN ? n0(b.rMax) : QString("--"), "tr/min", moy(b.rSomme, b.rN, "tr/min"), Style::violet},
+        {"PUISSANCE MAX", b.pN ? n0(b.pMax) : QString("--"), "W", moy(b.pSomme, b.pN, "W"), Style::orange},
+        {"COUPLE MAX", b.cN ? n0(b.cMax) : QString("--"), "", QString(), Style::violet},
+        {"DISTANCE", b.rN ? QString::number(b.distanceKm, 'f', 2) : QString("--"), "km", QString(), Style::cyan},
+        {"ÉNERGIE", b.pN ? QString::number(b.energieWh, 'f', 1) : QString("--"), "Wh", QString(), Style::orange},
+        {"BATTERIE", b.battDebut >= 0 ? n0(b.battFin) : QString("--"), "%",
+         b.battDebut >= 0 ? QString("départ %1 %").arg(qRound(b.battDebut)) : QString(), Style::vert},
+        {"DURÉE", duree, "min", QString("%1 messages").arg(nbMessages), Style::texte},
+    };
+
+    const QRectF g(r.left() + pad, r.top() + pad * 0.6 + 34, r.width() - 2 * pad,
+                   r.bottom() - pad * 0.6 - (r.top() + pad * 0.6 + 34));
+    const double lc = g.width() / 4.0, hc = g.height() / 2.0;
+    for (int i = 0; i < 8; i++) {
+        const QRectF c(g.left() + (i % 4) * lc, g.top() + (i / 4) * hc, lc, hc);
+        /* séparateurs */
+        p.setPen(QPen(QColor(255, 255, 255, 18), 1.0));
+        if (i % 4)
+            p.drawLine(QPointF(c.left() - 1, c.top() + hc * 0.12), QPointF(c.left() - 1, c.bottom() - hc * 0.12));
+        if (i >= 4)
+            p.drawLine(QPointF(c.left() + 8, c.top()), QPointF(c.right() - 8, c.top()));
+        const QRectF ci = c.adjusted(i % 4 ? 12 : 0, hc * 0.10, -8, -hc * 0.08);
+        /* titre */
+        p.setFont(Style::police(font(), qBound(9.0, hc * 0.12, 13.0), QFont::Bold, 1.5));
+        p.setPen(Style::alpha(cases[i].c, 220));
+        p.drawText(QRectF(ci.left(), ci.top(), ci.width(), ci.height() * 0.24),
+                   Qt::AlignLeft | Qt::AlignVCenter, cases[i].titre);
+        /* valeur + unité */
+        QFont fv = Style::police(font(), qBound(14.0, hc * 0.34, 40.0), QFont::Light);
+        const double place = ci.width() - 50;
+        const double lv0 = QFontMetricsF(fv).horizontalAdvance(cases[i].valeur);
+        if (lv0 > place && lv0 > 0)
+            fv.setPixelSize(qMax(10, int(fv.pixelSize() * place / lv0)));
         p.setFont(fv);
-        p.setPen(couleurs[i]);
-        p.drawText(QRectF(x, r.top() + h * 0.30, lcol - 16, h * 0.3),
-                   Qt::AlignLeft | Qt::AlignVCenter, valeurs[i]);
-        const double lv = QFontMetricsF(fv).horizontalAdvance(valeurs[i]);
-        p.setFont(Style::police(font(), qMax(10.0, h * 0.06), QFont::Medium));
-        p.setPen(Style::texteDiscret);
-        p.drawText(QRectF(x + lv + 6, r.top() + h * 0.30, lcol - lv - 22, h * 0.3),
-                   Qt::AlignLeft | Qt::AlignVCenter, unites[i]);
-        p.drawText(QRectF(x, r.top() + h * 0.62, lcol - 16, h * 0.12),
-                   Qt::AlignLeft | Qt::AlignVCenter, titres[i]);
+        p.setPen(signalOk || !b.rN ? Style::texte : Style::texteDiscret);
+        const QRectF rv(ci.left(), ci.top() + ci.height() * 0.24, ci.width(), ci.height() * 0.48);
+        p.drawText(rv, Qt::AlignLeft | Qt::AlignVCenter, cases[i].valeur);
+        const double lv = QFontMetricsF(fv).horizontalAdvance(cases[i].valeur);
+        p.setFont(Style::police(font(), qBound(9.0, hc * 0.12, 13.0), QFont::Medium));
+        p.setPen(cases[i].c);
+        p.drawText(QRectF(ci.left() + lv + 5, rv.top(), ci.width() - lv - 5, rv.height()),
+                   Qt::AlignLeft | Qt::AlignVCenter, cases[i].unite);
+        /* détail */
+        if (!cases[i].detail.isEmpty()) {
+            p.setPen(Style::texteDiscret);
+            p.drawText(QRectF(ci.left(), ci.top() + ci.height() * 0.74, ci.width(), ci.height() * 0.26),
+                       Qt::AlignLeft | Qt::AlignVCenter, cases[i].detail);
+        }
     }
 }
 
@@ -1778,8 +1812,7 @@ void Fenetre::remiseAZero()
     dernierMessage.clear();
 
     debutSession = QDateTime();
-    vitesseMax = sommeVitesse = puissanceMax = 0.0;
-    nbVitesses = nbPuissances = 0;
+    bilan = BilanSession();
     setSignal(true);
 
     journal->clear();
@@ -1848,23 +1881,46 @@ void Fenetre::traiterMessage(const QString &texte)
             jaugeVitesse->setTexteSecondaire(QString("%1 tr/min").arg(valeur));
             regime = valeur;
             jaugeVitesse->setValeur(std::abs(valeur) * KMH_PAR_TRMIN);   /* km/h calculés */
-            vitesseMax = qMax(vitesseMax, double(valeur));   /* bilan : régime */
-            sommeVitesse += valeur;
-            nbVitesses++;
+            bilan.rMax = qMax(bilan.rMax, double(std::abs(valeur)));
+            bilan.rSomme += std::abs(valeur);
+            bilan.rN++;
+            bilan.vMax = qMax(bilan.vMax, std::abs(valeur) * KMH_PAR_TRMIN);
             graphVitesse->ajouter(valeur);
         } else if (nom == "Couple" || nom == "C") {
             tuileCouple->setValeur(valeur);
             dernierCouple = valeur;
+            bilan.cMax = qMax(bilan.cMax, double(std::abs(valeur)));
+            bilan.cN++;
         } else if (nom == "Puissance" || nom == "P") {
             jaugePuissance->setValeur(valeur);
             dernierePuissance = valeur;
-            puissanceMax = nbPuissances == 0 ? valeur : qMax(puissanceMax, double(valeur));
-            nbPuissances++;
+            bilan.pMax = bilan.pN == 0 ? valeur : qMax(bilan.pMax, double(valeur));
+            bilan.pSomme += valeur;
+            bilan.pN++;
             graphPuissance->ajouter(valeur);
         } else if (nom == "Batterie" || nom == "B") {
             batterie->setPourcent(valeur);
             derniereBatterie = valeur;
+            if (bilan.battDebut < 0)
+                bilan.battDebut = valeur;
+            bilan.battFin = valeur;
         }
+    }
+
+    /* Distance et énergie : intégrées entre deux messages (trous > 10 s ignorés) */
+    {
+        const qint64 tMs = derniereReception.toMSecsSinceEpoch();
+        const double dt = bilan.tPrecMs > 0 ? (tMs - bilan.tPrecMs) / 1000.0 : 0.0;
+        const double vNow = regime >= 0 ? std::abs(regime) * KMH_PAR_TRMIN : -1;
+        if (dt > 0 && dt <= 10.0) {
+            if (vNow >= 0 && bilan.vPrec >= 0)
+                bilan.distanceKm += (bilan.vPrec + vNow) / 2.0 * dt / 3600.0;
+            if (!qIsNaN(dernierePuissance) && !qIsNaN(bilan.pPrec))
+                bilan.energieWh += (bilan.pPrec + dernierePuissance) / 2.0 * dt / 3600.0;
+        }
+        bilan.tPrecMs = tMs;
+        bilan.vPrec = vNow;
+        bilan.pPrec = dernierePuissance;
     }
 
     /* Enregistrement de la course : une ligne par message */

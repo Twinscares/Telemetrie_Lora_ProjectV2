@@ -182,8 +182,17 @@ private:
 
     /* Bilan de la session (vue Analyse) */
     QDateTime debutSession;
-    double vitesseMax = 0.0, sommeVitesse = 0.0, puissanceMax = 0.0;
-    int nbVitesses = 0, nbPuissances = 0;
+    /* Bilan de la session (remis à zéro à la déconnexion) */
+    struct BilanSession {
+        double rMax = 0, rSomme = 0; int rN = 0;          /* régime, tr/min */
+        double vMax = 0;                                    /* vitesse, km/h */
+        double pMax = 0, pSomme = 0; int pN = 0;          /* puissance, W */
+        double cMax = 0; int cN = 0;                       /* couple */
+        double distanceKm = 0, energieWh = 0;              /* intégrés message après message */
+        double battDebut = -1, battFin = -1;               /* % */
+        qint64 tPrecMs = 0;
+        double vPrec = -1, pPrec = qQNaN();
+    } bilan;
     bool signalOk = true;
 };
 

@@ -2,6 +2,8 @@
 #define FENETRE_H
 
 #include "vehicule3d.h"
+#include "enregistreur.h"
+#include <QtNumeric>
 
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -108,6 +110,8 @@ private:
     QPushButton *boutonConnexion;
     QPushButton *boutonRafraichir;
     QPushButton *boutonJournal;
+    QPushButton *boutonCourses;   /* revoir une course enregistrée */
+    QLabel *puceRec;              /* « ● ENREGISTREMENT » pendant la course */
     Voyant *voyant;
     QLabel *puceMessages;
     QLabel *puceDebit;
@@ -172,6 +176,8 @@ private:
     QVector<qint64> horodatages;    /* réceptions de la dernière minute */
     int nbMessages = 0;
     int regime = -1;                /* tr/min reçus (-1 = pas encore) */
+    double dernierePuissance = qQNaN(), derniereBatterie = qQNaN(), dernierCouple = qQNaN();
+    Enregistreur enregistreur;      /* course en cours, dans ~/Bouzette_courses */
 
     /* Bilan de la session (vue Analyse) */
     QDateTime debutSession;

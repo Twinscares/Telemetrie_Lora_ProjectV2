@@ -5,6 +5,8 @@ TARGET = recepteur_gui
 
 SOURCES += \
     main.cpp \
+    enregistreur.cpp \
+    course.cpp \
     fenetre.cpp \
     jauge.cpp \
     indicateurbatterie.cpp \
@@ -20,6 +22,8 @@ SOURCES += \
 
 HEADERS += \
     fenetre.h \
+    enregistreur.h \
+    course.h \
     jauge.h \
     indicateurbatterie.h \
     graphique.h \

@@ -1,4 +1,5 @@
 #include "fenetre.h"
+#include "course.h"
 #include "demarrage.h"
 #include "graphique.h"
 #include "indicateurbatterie.h"
@@ -466,6 +467,13 @@ Fenetre::Fenetre(QWidget *parent) : QWidget(parent)
     boutonJournal->setObjectName("lien");
     boutonJournal->setCheckable(true);
     boutonJournal->setCursor(Qt::PointingHandCursor);
+    boutonCourses = new QPushButton("Courses");
+    boutonCourses->setObjectName("lien");
+    boutonCourses->setCursor(Qt::PointingHandCursor);
+    boutonCourses->setToolTip("Revoir une course enregistrée");
+    puceRec = creerPuce("● ENREGISTREMENT");
+    puceRec->setStyleSheet("color: #f43f5e; font-weight: bold;");
+    puceRec->setVisible(false);
 
     auto *pied = new QHBoxLayout;
     pied->setSpacing(28);
@@ -476,7 +484,9 @@ Fenetre::Fenetre(QWidget *parent) : QWidget(parent)
     moniteur = new MoniteurSysteme;
     pied->addWidget(moniteur);
     pied->addStretch();
+    pied->addWidget(puceRec);
     pied->addWidget(puceAide);
+    pied->addWidget(boutonCourses);
     pied->addWidget(boutonJournal);
 
     auto *principal = new QVBoxLayout(this);
@@ -491,6 +501,11 @@ Fenetre::Fenetre(QWidget *parent) : QWidget(parent)
     connect(boutonConnexion, &QPushButton::clicked, this, &Fenetre::basculerConnexion);
     connect(boutonRafraichir, &QPushButton::clicked, this, &Fenetre::rafraichirPorts);
     connect(boutonJournal, &QPushButton::toggled, journal, &QWidget::setVisible);
+    connect(boutonCourses, &QPushButton::clicked, this, [this]() {
+        FenetreCourse f(this);
+        f.chargerDerniere();
+        f.exec();
+    });
 
     /* Clavier : F11 plein écran, Échap fenêtre, flèches = scènes */
     auto *f11 = new QShortcut(QKeySequence(Qt::Key_F11), this);
@@ -1706,6 +1721,12 @@ void Fenetre::arreterReception()
     reception->wait();
     delete reception;
     reception = nullptr;
+    if (enregistreur.actif()) {
+        journaliser(QString("Course enregistrée : %1 (%2 mesures)")
+                    .arg(enregistreur.chemin()).arg(enregistreur.lignes()));
+        enregistreur.arreter();
+    }
+    puceRec->setVisible(false);
     majBoutonConnexion(false);
 }
 
@@ -1721,6 +1742,7 @@ void Fenetre::remiseAZero()
     graphPuissance->vider();
 
     regime = -1;
+    dernierePuissance = derniereBatterie = dernierCouple = qQNaN();
     nbMessages = 0;
     horodatages.clear();
     derniereReception = QDateTime();
@@ -1803,15 +1825,26 @@ void Fenetre::traiterMessage(const QString &texte)
             graphVitesse->ajouter(valeur);
         } else if (nom == "Couple" || nom == "C") {
             tuileCouple->setValeur(valeur);
+            dernierCouple = valeur;
         } else if (nom == "Puissance" || nom == "P") {
             jaugePuissance->setValeur(valeur);
+            dernierePuissance = valeur;
             puissanceMax = nbPuissances == 0 ? valeur : qMax(puissanceMax, double(valeur));
             nbPuissances++;
             graphPuissance->ajouter(valeur);
         } else if (nom == "Batterie" || nom == "B") {
             batterie->setPourcent(valeur);
+            derniereBatterie = valeur;
         }
     }
+
+    /* Enregistrement de la course : une ligne par message */
+    const double r = regime >= 0 ? double(regime) : qQNaN();
+    enregistreur.ajouter(r, regime >= 0 ? std::abs(regime) * KMH_PAR_TRMIN : qQNaN(),
+                         dernierePuissance, derniereBatterie, dernierCouple);
+    if (enregistreur.lignes() == 1)
+        journaliser("Enregistrement de la course : " + enregistreur.chemin());
+    puceRec->setVisible(enregistreur.actif());
 }
 
 void Fenetre::majStatistiques()

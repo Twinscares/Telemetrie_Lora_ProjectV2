@@ -151,7 +151,7 @@ private:
     double lacetOrbite = 0.0;       /* rotation autour de la voiture */
     double tangageOrbite = 0.0;     /* vue de plus haut / plus bas */
     double lacetVue = 250.0;        /* angle de la vue affichée (degrés) */
-    bool rotationAuto = false;      /* bouton 360° */
+    bool rotationAuto = true;       /* la voiture tourne en permanence (bouton 360° pour arrêter) */
     QElapsedTimer depuisGeste;
     QRectF zoneBouton360;
     QRectF zoneBoutonCourses, zoneBoutonJournal;   /* sous la vitesse */

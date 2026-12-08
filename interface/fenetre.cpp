@@ -618,7 +618,6 @@ void Fenetre::mousePressEvent(QMouseEvent *event)
     }
     if (scene < 0.5 && zoneBouton360.contains(pos)) {
         rotationAuto = !rotationAuto;
-        depuisGeste.restart();
         return;
     }
     for (int i = 0; i < zonesNavigation.size(); i++) {
@@ -654,8 +653,7 @@ void Fenetre::mouseMoveEvent(QMouseEvent *event)
         /* glisser : tourner autour de la voiture (et la voir de plus haut / bas) */
         lacetOrbite += (pos.x() - dernierePosition.x()) * 0.01;
         dernierePosition = pos;
-        rotationAuto = false;
-        depuisGeste.restart();
+        depuisGeste.restart();          /* la rotation reprend 1,5 s après le geste */
     }
 }
 
@@ -684,7 +682,6 @@ void Fenetre::ouvrirLora(const QPointF &depuis)
     centreLora = depuis;
     cibleLora = 1.0;
     debutLora = horloge.elapsed() / 1000.0;
-    rotationAuto = false;
 }
 
 void Fenetre::fermerLora()
@@ -725,10 +722,12 @@ void Fenetre::animer()
         scene = sceneCible;
     parallaxeX += (cibleParallaxeX - parallaxeX) * qMin(1.0, dt * 3.0);
     parallaxeY += (cibleParallaxeY - parallaxeY) * qMin(1.0, dt * 3.0);
-    /* Rotation : automatique (bouton 360°), sinon retour en douceur face à
-     * l'image 2,5 s après le dernier geste. */
+    /* Rotation : permanente (sauf si arrêtée avec le bouton), en pause
+     * pendant un glisser et 1,5 s après ; arrêtée, retour en douceur face
+     * à l'image 2,5 s après le dernier geste. */
     if (rotationAuto) {
-        lacetOrbite += dt * 0.6;
+        if (!glisse && depuisGeste.elapsed() > 1500)
+            lacetOrbite += dt * 0.6;
     } else if (!glisse && depuisGeste.elapsed() > 2500) {
         lacetOrbite = std::remainder(lacetOrbite, DEUX_PI);
         lacetOrbite *= (1.0 - qMin(1.0, dt * 1.8));
@@ -1817,7 +1816,7 @@ void Fenetre::remiseAZero()
 
     journal->clear();
     fermerLora();
-    rotationAuto = false;
+    rotationAuto = true;
     allerScene(0);
     update();
 }

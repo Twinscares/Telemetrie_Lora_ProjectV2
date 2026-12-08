@@ -33,6 +33,9 @@
 #include <QShortcut>
 #include <QStyle>
 #include <QTimer>
+#include <QProcess>
+#include <QSettings>
+#include <QCoreApplication>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -386,7 +389,7 @@ static QPointF positionSouris(QMouseEvent *e)
 #endif
 }
 
-Fenetre::Fenetre(QWidget *parent) : QWidget(parent)
+Fenetre::Fenetre(bool intro, QWidget *parent) : QWidget(parent)
 {
     setWindowTitle("Bouzette — Télémétrie LoRa");
     setStyleSheet(STYLE);
@@ -464,7 +467,7 @@ Fenetre::Fenetre(QWidget *parent) : QWidget(parent)
     puceMessages = creerPuce("0 message");
     puceDebit = creerPuce("0 msg/min");
     puceDernier = creerPuce("Dernier : —");
-    puceAide = creerPuce("Molette / flèches : en direct ↔ analyse  ·  Glisser : tourner autour  ·  F11 plein écran");
+    puceAide = creerPuce("Molette / flèches : en direct ↔ analyse  ·  Glisser : tourner autour  ·  Ctrl + / Ctrl − : taille  ·  F11 plein écran");
     boutonJournal = new QPushButton("Journal");
     boutonJournal->setObjectName("lien");
     boutonJournal->setCheckable(true);
@@ -519,6 +522,14 @@ Fenetre::Fenetre(QWidget *parent) : QWidget(parent)
         else if (!demarrage && isFullScreen())    /* pas pendant l'intro */
             showNormal();
     });
+    for (const char *t : {"Ctrl++", "Ctrl+="}) {
+        auto *s = new QShortcut(QKeySequence(QString(t)), this);
+        connect(s, &QShortcut::activated, this, [this]() { changerTaille(+0.1); });
+    }
+    auto *moins = new QShortcut(QKeySequence(QString("Ctrl+-")), this);
+    connect(moins, &QShortcut::activated, this, [this]() { changerTaille(-0.1); });
+    auto *zero = new QShortcut(QKeySequence(QString("Ctrl+0")), this);
+    connect(zero, &QShortcut::activated, this, [this]() { changerTaille(0.0); });
     for (int touche : {int(Qt::Key_Down), int(Qt::Key_PageDown), int(Qt::Key_Right)}) {
         auto *s = new QShortcut(QKeySequence(touche), this);
         connect(s, &QShortcut::activated, this, [this]() { allerScene(sceneCible + 1); });
@@ -546,12 +557,32 @@ Fenetre::Fenetre(QWidget *parent) : QWidget(parent)
     voyant->setEtat("Déconnecté", Style::texteDiscret, false);
     majStatistiques();
 
-    /* Écran de démarrage par-dessus tout, puis arrivée de la caméra */
-    demarrage = new EcranDemarrage(this);
-    connect(demarrage, &EcranDemarrage::termine, this, &Fenetre::lancerAutoTest);
-    demarrage->setGeometry(rect());
-    demarrage->raise();
-    demarrage->setFocus();
+    /* Écran de démarrage par-dessus tout, puis arrivée de la caméra
+     * (sauté quand l'interface redémarre pour changer de taille) */
+    if (intro) {
+        demarrage = new EcranDemarrage(this);
+        connect(demarrage, &EcranDemarrage::termine, this, &Fenetre::lancerAutoTest);
+        demarrage->setGeometry(rect());
+        demarrage->raise();
+        demarrage->setFocus();
+    } else {
+        QTimer::singleShot(0, this, &Fenetre::lancerAutoTest);
+    }
+}
+
+/* Ctrl + / Ctrl - / Ctrl 0 : agrandir, réduire, taille d'origine.
+ * La taille est enregistrée, puis l'interface redémarre aussitôt (sans
+ * l'intro) : Qt n'applique un facteur d'échelle qu'au lancement. */
+void Fenetre::changerTaille(double pas)
+{
+    QSettings reglages("Bouzette", "Telemetrie");
+    double zoom = reglages.value("zoom", 1.25).toDouble();
+    zoom = pas == 0.0 ? 1.25 : qBound(0.75, zoom + pas, 2.5);
+    reglages.setValue("zoom", zoom);
+    reglages.sync();
+    arreterReception();
+    QProcess::startDetached(QCoreApplication::applicationFilePath(), {"--sans-intro"});
+    QCoreApplication::quit();
 }
 
 void Fenetre::resizeEvent(QResizeEvent *event)

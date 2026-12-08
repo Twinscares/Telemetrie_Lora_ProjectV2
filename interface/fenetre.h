@@ -59,7 +59,7 @@ class Fenetre : public QWidget
 {
     Q_OBJECT
 public:
-    explicit Fenetre(QWidget *parent = nullptr);
+    explicit Fenetre(bool intro = true, QWidget *parent = nullptr);
     ~Fenetre() override;
 
 protected:
@@ -80,6 +80,7 @@ private slots:
     void majStatistiques();
     void basculerPleinEcran();
     void lancerAutoTest();
+    void changerTaille(double pas);   /* Ctrl + / - / 0 */
 
 private:
     QLabel *creerPuce(const QString &texte);

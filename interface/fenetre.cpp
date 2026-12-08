@@ -445,8 +445,10 @@ Fenetre::Fenetre(QWidget *parent) : QWidget(parent)
     jaugeVitesse->setSections(SECTIONS_VITESSE);
     batterie = new IndicateurBatterie(this);
     tuileCouple = new Tuile("Couple", "", COUPLE_MAX, Style::vert, Style::cyan, this);
-    graphVitesse = new Graphique("Régime moteur · 60 s", "tr/min", Style::cyan, this);
-    graphPuissance = new Graphique("Puissance batterie · 60 s", "W", Style::orange, this);
+    graphVitesse = new Graphique("Régime moteur · 60 dernières secondes", "tr/min", Style::cyan, this);
+    graphPuissance = new Graphique("Puissance batterie · 60 dernières secondes", "W", Style::orange, this);
+    graphVitesse->setAxeDroit("km/h", KMH_PAR_TRMIN);         /* vitesse correspondante */
+    graphPuissance->setZoneNegative("▼ récupération (recharge)");
     for (QWidget *w : std::initializer_list<QWidget *>{jaugePuissance, jaugeVitesse, batterie,
                                                        tuileCouple, graphVitesse, graphPuissance})
         w->hide();

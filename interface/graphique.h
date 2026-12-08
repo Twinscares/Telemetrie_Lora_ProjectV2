@@ -17,6 +17,11 @@ public:
               QWidget *parent = nullptr);
     void ajouter(double valeur);
     void vider() { points.clear(); update(); }
+    /* Deuxième échelle à droite : valeur × facteur, dans une autre unité
+     * (ex. régime en tr/min à gauche, vitesse en km/h à droite). */
+    void setAxeDroit(const QString &unite2, double facteur) { uniteDroite = unite2; facteurDroit = facteur; }
+    /* Légende de la zone sous zéro (ex. « récupération » pour la puissance). */
+    void setZoneNegative(const QString &nom) { nomNegatif = nom; }
 
     QSize sizeHint() const override { return QSize(420, 220); }
     QSize minimumSizeHint() const override { return QSize(240, 150); }
@@ -35,6 +40,9 @@ private:
     QString unite;
     QColor couleur;
     QVector<Point> points;
+    QString uniteDroite;
+    double facteurDroit = 0.0;
+    QString nomNegatif;
 };
 
 #endif // GRAPHIQUE_H

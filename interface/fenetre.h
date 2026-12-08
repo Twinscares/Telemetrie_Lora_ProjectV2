@@ -154,6 +154,7 @@ private:
     bool rotationAuto = false;      /* bouton 360° */
     QElapsedTimer depuisGeste;
     QRectF zoneBouton360;
+    QRectF zoneBoutonCourses, zoneBoutonJournal;   /* sous la vitesse */
     double parallaxeX = 0.0, parallaxeY = 0.0;
     double cibleParallaxeX = 0.0, cibleParallaxeY = 0.0;
     bool glisse = false;

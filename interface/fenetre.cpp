@@ -467,7 +467,7 @@ Fenetre::Fenetre(QWidget *parent) : QWidget(parent)
     boutonJournal->setObjectName("lien");
     boutonJournal->setCheckable(true);
     boutonJournal->setCursor(Qt::PointingHandCursor);
-    boutonCourses = new QPushButton("Courses");
+    boutonCourses = new QPushButton("Enregistrement courses");
     boutonCourses->setObjectName("lien");
     boutonCourses->setCursor(Qt::PointingHandCursor);
     boutonCourses->setToolTip("Revoir une course enregistrée");
@@ -486,8 +486,8 @@ Fenetre::Fenetre(QWidget *parent) : QWidget(parent)
     pied->addStretch();
     pied->addWidget(puceRec);
     pied->addWidget(puceAide);
-    pied->addWidget(boutonCourses);
-    pied->addWidget(boutonJournal);
+    boutonCourses->setVisible(false);     /* boutons dessinés sous la vitesse */
+    boutonJournal->setVisible(false);
 
     auto *principal = new QVBoxLayout(this);
     principal->setContentsMargins(28, 18, 28, 10);
@@ -606,6 +606,14 @@ void Fenetre::mousePressEvent(QMouseEvent *event)
     if (cibleLora > 0.5) {                       /* vue LoRa ouverte */
         if (zoneRetourLora.contains(pos))
             fermerLora();
+        return;
+    }
+    if (scene < 0.5 && zoneBoutonCourses.contains(pos)) {
+        boutonCourses->click();
+        return;
+    }
+    if (scene < 0.5 && zoneBoutonJournal.contains(pos)) {
+        boutonJournal->toggle();
         return;
     }
     if (scene < 0.5 && zoneBouton360.contains(pos)) {
@@ -1228,6 +1236,7 @@ void Fenetre::dessinerAccueil(QPainter &p, const Camera &cam, double d, double t
 {
     const double op = 1.0 - lisse(std::fabs(d) * 1.4);
     zoneBouton360 = QRectF();
+    zoneBoutonCourses = zoneBoutonJournal = QRectF();
     if (op <= 0.01)
         return;
     const double W = width(), H = height();
@@ -1344,6 +1353,26 @@ void Fenetre::dessinerAccueil(QPainter &p, const Camera &cam, double d, double t
         p.setPen(Style::texteDiscret);
         Style::texteCentre(p, cr + QPointF(-R * 0.62, R * 0.86), "0");
         Style::texteCentre(p, cr + QPointF(R * 0.62, R * 0.86), QString::number(qRound(VITESSE_MAX)));
+    }
+
+    /* Sous la vitesse : « Enregistrement courses » et « Journal » */
+    {
+        const double yb = cr.y() + R * 1.32, hb = 40 * k;
+        auto bouton = [&](const QRectF &b, const QString &texte, bool actif) {
+            const QPainterPath f = Style::formeChanfrein(b, 10 * k);
+            p.setBrush(Style::alpha(Style::cyan, actif ? 70 : 22));
+            p.setPen(QPen(Style::alpha(Style::cyan, actif ? 230 : 140), 1.2));
+            p.drawPath(f);
+            p.setFont(Style::police(font(), 11 * k, QFont::Bold, 2 * k));
+            p.setPen(Style::texte);
+            p.drawText(b, Qt::AlignCenter, texte);
+        };
+        const QRectF bc(x0, yb, 250 * k, hb);
+        const QRectF bj(bc.right() + 12 * k, yb, 130 * k, hb);
+        bouton(bc, QString("ENREGISTREMENT COURSES"), false);
+        bouton(bj, QString("JOURNAL"), boutonJournal->isChecked());
+        zoneBoutonCourses = bc.translated(0, -d * H * 0.25);
+        zoneBoutonJournal = bj.translated(0, -d * H * 0.25);
     }
 
     /* À droite de l'anneau : régime et bouton 360° */

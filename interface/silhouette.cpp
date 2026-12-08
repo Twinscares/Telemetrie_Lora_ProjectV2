@@ -1,6 +1,7 @@
 #include "silhouette.h"
 
 #include <QCache>
+#include <QVector>
 #include <QString>
 #include <QtMath>
 #include <cmath>
@@ -14,7 +15,7 @@ static const double TANGAGE = 12.0, DISTANCE = 3.7, CHAMP = 30.0;
 QPixmap vueBouzette(int i)
 {
     /* Au plus 40 vues en mémoire : le reste est rechargé à la demande. */
-    static QCache<int, QPixmap> *cache = new QCache<int, QPixmap>(40);
+    static QCache<int, QPixmap> *cache = new QCache<int, QPixmap>(16);   /* intro seulement : la rotation utilise vueBouzetteAdaptee */
     i = ((i % NB_VUES) + NB_VUES) % NB_VUES;
     if (QPixmap *p = cache->object(i))
         return *p;
@@ -22,6 +23,57 @@ QPixmap vueBouzette(int i)
     const QPixmap copie = *p;
     cache->insert(i, p);
     return copie;
+}
+
+static QVector<QPixmap> &vuesAdaptees()
+{
+    static QVector<QPixmap> *v = new QVector<QPixmap>(NB_VUES);   /* jamais libéré */
+    return *v;
+}
+static QSize tailleAdaptee;
+
+static QPixmap chargerAdaptee(int i)
+{
+    const QPixmap src(QString(":/vues/vue_%1.jpg").arg(i, 2, 10, QChar('0')));
+    return src.scaled(tailleAdaptee, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+}
+
+QPixmap vueBouzetteAdaptee(int i, const QSizeF &voulue)
+{
+    QSize t = voulue.toSize();
+    if (t.width() > 720)                                  /* limite la mémoire (~110 Mo) */
+        t = QSize(720, qRound(720.0 * voulue.height() / voulue.width()));
+    if (t.width() < 8 || t.height() < 8)
+        return vueBouzette(i);
+    if (tailleAdaptee.isEmpty()
+        || std::abs(t.width() - tailleAdaptee.width()) > tailleAdaptee.width() * 0.15) {
+        tailleAdaptee = t;
+        vuesAdaptees().fill(QPixmap());
+    }
+    i = ((i % NB_VUES) + NB_VUES) % NB_VUES;
+    QPixmap &v = vuesAdaptees()[i];
+    if (v.isNull())
+        v = chargerAdaptee(i);
+    return v;
+}
+
+int prechargerVues(int n)
+{
+    if (tailleAdaptee.isEmpty())
+        return NB_VUES;
+    int restant = 0;
+    for (int i = 0; i < NB_VUES; i++) {
+        QPixmap &v = vuesAdaptees()[i];
+        if (!v.isNull())
+            continue;
+        if (n > 0) {
+            v = chargerAdaptee(i);
+            n--;
+        } else {
+            restant++;
+        }
+    }
+    return restant;
 }
 
 const QPixmap &photoBouzette()

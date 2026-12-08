@@ -533,6 +533,7 @@ Fenetre::Fenetre(QWidget *parent) : QWidget(parent)
     animation = new QTimer(this);                 /* ~60 images/s */
     animation->setTimerType(Qt::PreciseTimer);
     connect(animation, &QTimer::timeout, this, &Fenetre::animer);
+    animation->setTimerType(Qt::PreciseTimer);    /* cadence régulière */
     animation->start(16);
 
     secondes = new QTimer(this);
@@ -697,6 +698,11 @@ void Fenetre::animer()
     const qint64 maintenant = horloge.elapsed();
     const double dt = qBound(0.0, (maintenant - dernierPas) / 1000.0, 0.1);
     dernierPas = maintenant;
+
+    /* Prépare les vues du véhicule petit à petit (2 par image) pour que
+     * la rotation ne marque jamais d'arrêt sur un chargement. */
+    if (!vuesPretes)
+        vuesPretes = prechargerVues(2) == 0;
 
     jaugeVitesse->animer();
     jaugePuissance->animer();
@@ -1059,26 +1065,36 @@ void Fenetre::dessinerHologramme(QPainter &p, double t, double opacite)
     p.setCompositionMode(QPainter::CompositionMode_Plus);   /* le noir disparaît */
     const double op = p.opacity() * opacite * arrivee * vacille;
 
-    const QPixmap a = vueBouzette(v0);
+    /* Vues déjà à la bonne taille : si la transformation n'est qu'un
+     * déplacement, simple copie de pixels (rapide, rotation fluide). */
+    const QPixmap a = vueBouzetteAdaptee(v0, r.size());
+    const QPixmap b = melange > 0.01 ? vueBouzetteAdaptee(v1, r.size()) : QPixmap();
+    const bool direct = p.transform().type() <= QTransform::TxTranslate
+                        && std::abs(a.width() - r.width()) < 1.5 && std::abs(a.height() - r.height()) < 1.5;
+    auto poser = [&](const QPixmap &pm) {
+        if (direct)
+            p.drawPixmap(r.topLeft().toPoint(), pm);
+        else
+            p.drawPixmap(r, pm, QRectF(pm.rect()));
+    };
     p.setOpacity(op * (1.0 - melange));
-    p.drawPixmap(r, a, QRectF(a.rect()));
-    if (melange > 0.01) {
-        const QPixmap b = vueBouzette(v1);
+    poser(a);
+    if (!b.isNull()) {
         p.setOpacity(op * melange);
-        p.drawPixmap(r, b, QRectF(b.rect()));
+        poser(b);
     }
 
     /* Bande de balayage : la vue est redessinée par-dessus, en plus
      * lumineux, dans une bande qui descend (le noir n'ajoute rien) */
     if (opacite > 0.5) {
-        const QPixmap &vue = melange < 0.5 ? a : vueBouzette(v1);
+        const QPixmap &vue = (melange < 0.5 || b.isNull()) ? a : b;
         const double y = r.top() - 0.2 * h + std::fmod(t / 3.0, 1.0) * 1.4 * h;
         const double demi[3] = {0.09, 0.05, 0.02};
         for (double e : demi) {
             p.save();
             p.setClipRect(QRectF(r.left(), y - h * e, r.width(), 2 * h * e));
             p.setOpacity(op * 0.16);
-            p.drawPixmap(r, vue, QRectF(vue.rect()));
+            poser(vue);
             p.restore();
         }
     }

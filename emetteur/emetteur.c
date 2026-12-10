@@ -102,8 +102,11 @@ static const struct { uint16_t index; uint8_t sous; const char *nom; } SOURCES_R
     {0x2010, 1, "2010h.1 (Motor Speed)"},
 };
 #define NB_SOURCES (int)(sizeof SOURCES_REGIME / sizeof SOURCES_REGIME[0])
-static int source_regime = 0;       /* source utilisée */
-static int echecs_sdo = 0;          /* demandes sans réponse d'affilée */
+static int source_regime = 0;       /* source dont vient le régime envoyé */
+static int prochaine_source = 0;    /* objet à demander au prochain tour */
+static int valeur_source[NB_SOURCES];          /* dernière valeur lue par objet */
+static unsigned long rep_source[NB_SOURCES];   /* réponses reçues (bilan 5 s) */
+static int refus_source[NB_SOURCES];           /* 1 = objet refusé par le Sevcon */
 static int noeud_sevcon = 1;        /* n° CANopen (trame de vie 0x700 + n) */
 static int    couple = 0;
 static double puissance = 0.0;
@@ -192,23 +195,39 @@ static void traiter_trame(uint32_t id, int dlc, const uint8_t *d)
 
     } else if (id == (uint32_t)(0x580 + noeud_sevcon) && dlc == 8) {  /* réponse SDO */
         const int idx = d[1] | (d[2] << 8);
-        if (idx == SOURCES_REGIME[source_regime].index && d[3] == SOURCES_REGIME[source_regime].sous) {
-            if (d[0] == 0x80) {                       /* objet refusé : source suivante */
-                echecs_sdo = 100;
-            } else if ((d[0] & 0x0C) == 0x0C) {       /* 1 octet */
-                regime = (int8_t)d[4];
-                echecs_sdo = 0;
-                nb_sdo++;
-            } else if ((d[0] & 0x0C) == 0x08) {       /* 2 octets */
-                regime = (int16_t)((d[5] << 8) | d[4]);
-                echecs_sdo = 0;
-                nb_sdo++;
-            } else {                                  /* 4 octets */
-                regime = (int32_t)((uint32_t)d[4] | ((uint32_t)d[5] << 8)
-                                   | ((uint32_t)d[6] << 16) | ((uint32_t)d[7] << 24));
-                echecs_sdo = 0;
-                nb_sdo++;
+        int i, k, v;
+        /* Les trois objets « régime » sont demandés à tour de rôle :
+         * on range chaque réponse dans la case de son objet. */
+        for (i = 0; i < NB_SOURCES; i++) {
+            if (idx != SOURCES_REGIME[i].index || d[3] != SOURCES_REGIME[i].sous)
+                continue;
+            if (d[0] == 0x80) {                       /* objet refusé */
+                refus_source[i] = 1;
+                break;
             }
+            if ((d[0] & 0x0C) == 0x0C)                /* 1 octet */
+                v = (int8_t)d[4];
+            else if ((d[0] & 0x0C) == 0x08)           /* 2 octets */
+                v = (int16_t)((d[5] << 8) | d[4]);
+            else                                      /* 4 octets */
+                v = (int32_t)((uint32_t)d[4] | ((uint32_t)d[5] << 8)
+                              | ((uint32_t)d[6] << 16) | ((uint32_t)d[7] << 24));
+            valeur_source[i] = v;
+            rep_source[i]++;
+            nb_sdo++;
+            /* Régime envoyé = premier objet (dans l'ordre de la liste)
+             * qui donne une valeur non nulle : si 606Ch reste à 0 alors
+             * que la roue tourne, on prend 2020h.4 ou 2010h.1. */
+            regime = 0;
+            source_regime = 0;
+            for (k = 0; k < NB_SOURCES; k++) {
+                if (!refus_source[k] && valeur_source[k] != 0) {
+                    regime = valeur_source[k] < 0 ? -valeur_source[k] : valeur_source[k];
+                    source_regime = k;
+                    break;
+                }
+            }
+            break;
         }
 
     } else if (id == 0x172 && dlc >= 2) {             /* Capteur de couple */
@@ -410,16 +429,15 @@ static void demander_regime(int fd)
     int noeud;
 
     pthread_mutex_lock(&verrou);
-    if (echecs_sdo > 20 && source_regime + 1 < NB_SOURCES) {   /* pas de réponse : autre objet */
-        source_regime++;
-        echecs_sdo = 0;
-        printf("[SDO] Pas de réponse, essai de l'objet %s\n", SOURCES_REGIME[source_regime].nom);
-        fflush(stdout);
+    {   /* objet suivant de la liste, en sautant ceux refusés */
+        int essais = 0;
+        while (refus_source[prochaine_source] && essais++ < NB_SOURCES)
+            prochaine_source = (prochaine_source + 1) % NB_SOURCES;
+        d[1] = SOURCES_REGIME[prochaine_source].index & 0xFF;
+        d[2] = (uint8_t)(SOURCES_REGIME[prochaine_source].index >> 8);
+        d[3] = SOURCES_REGIME[prochaine_source].sous;
+        prochaine_source = (prochaine_source + 1) % NB_SOURCES;
     }
-    echecs_sdo++;
-    d[1] = SOURCES_REGIME[source_regime].index & 0xFF;
-    d[2] = (uint8_t)(SOURCES_REGIME[source_regime].index >> 8);
-    d[3] = SOURCES_REGIME[source_regime].sous;
     noeud = noeud_sevcon;
     pthread_mutex_unlock(&verrou);
     envoyer_trame_can(fd, (uint16_t)(0x600 + noeud), d, 8);
@@ -537,10 +555,18 @@ static void bilan_can(void)
     else
         printf("[CAN] %lu trames reçues en %d s (0x382 : %lu, "
                "couple 0x172 : %lu, batterie 0x233 : %lu)\n"
-               "      régime = %d tr/min (%lu réponses du Sevcon, objet %s)\n"
+               "      régime envoyé = %d tr/min (%lu réponses du Sevcon, objet %s)\n"
                "      batterie 0x209 : %.1f V  %.1f A  => %.0f W (%lu trames)\n",
                t, BILAN_CAN_S, a, b, c, regime, nb_sdo, SOURCES_REGIME[source_regime].nom,
                tension_batt, courant_batt, puissance, nb_209);
+    for (i = 0; i < NB_SOURCES; i++) {         /* détail des 3 objets régime */
+        if (refus_source[i])
+            printf("      %-48s : refusé par le Sevcon\n", SOURCES_REGIME[i].nom);
+        else
+            printf("      %-48s : %6d  (%lu réponses)\n", SOURCES_REGIME[i].nom,
+                   valeur_source[i], rep_source[i]);
+        rep_source[i] = 0;
+    }
     nb_sdo = 0;
     nb_209 = 0;
 
